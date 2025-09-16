@@ -1,52 +1,91 @@
 const http = require('http');
 const { Server } = require('socket.io');
-
-const app = require('./src/index')
+const app = require('./src/index');
 
 const server = http.createServer(app);
 const io = new Server(server, {
-    cors: {
-        origin: '*',
-        methods: ['GET', 'POST']
-    }
+  cors: {
+    origin: '*',
+    methods: ['GET', 'POST'],
+  },
 });
 
-// Expose io to the global scope
+// Expose io
 global._io = io;
-global.onlineUsers = {}
 
-io.on('connection', (socket) => {
-    console.log('🟢 New client connected:', socket.id)
+// Quản lý rooms
+let rooms = {}; // { roomName: [username1, username2] }
 
+// Namespace Chat
+const chatNs = io.of('/chat');
+chatNs.on('connection', (socket) => {
+  console.log('🟢 User connected:', socket.id);
 
-    // Give to message from client
-    const keyChat = 'chat_message'
-    socket.on(keyChat, (msg)=>{
-        console.log('📩 Message received:', msg);
-        // Broadcast the message to all clients except the sender
-        global._io.emit(keyChat, msg);
-    })
+  socket.on('create_room', (room) => {
+    if (!rooms[room]) {
+      rooms[room] = [];
+    }
+    chatNs.emit('room_list', Object.keys(rooms)); // gửi list room mới
+  });
 
-    // Join a room
-    const keyJoin = 'join';
-    const keyOnline = 'onlineUsers';
+  socket.on('join_room', ({ room, username }) => {
+    socket.join(room);
+    socket.data.username = username;
+    if (!rooms[room]) rooms[room] = [];
+    if (!rooms[room].includes(username)) rooms[room].push(username);
 
-    socket.on(keyJoin, (username) => {
-        global.onlineUsers[socket.id] = username;
-        global._io.emit(keyOnline, Object.values(global.onlineUsers));
-        console.log(`🔑 Client ${socket.id} joined room: ${username}`);
+    chatNs.to(room).emit('message', {
+      system: true,
+      text: `🔔 ${username} joined ${room}`,
     });
+    chatNs.emit('room_list', Object.keys(rooms));
+  });
 
-
-    socket.on('disconnect', () => {
-        console.log('🔴 Client disconnected:', socket.id);
-        const username = global.onlineUsers[socket.id];
-        delete global.onlineUsers[socket.id];
-        global._io.emit(keyOnline, Object.values(global.onlineUsers));
-        if(username) global._io.emit('user_left', username);
+  socket.on('send_message', (data) => {
+    chatNs.to(data.room).emit('message', {
+      user: data.user,
+      msg: data.msg,
     });
-})
+  });
+
+  socket.on('typing', ({ room, user }) => {
+    socket.to(room).emit('typing', user);
+  });
+
+  socket.on('stop_typing', ({ room, user }) => {
+    socket.to(room).emit('stop_typing', user);
+  });
+
+
+  socket.on('disconnect', () => {
+    console.log('🔴 Disconnected:', socket.id);
+    for (const [room, users] of Object.entries(rooms)) {
+      const idx = users.indexOf(socket.data.username);
+      if (idx !== -1) {
+        users.splice(idx, 1);
+        chatNs.to(room).emit('message', {
+          system: true,
+          text: `❌ ${socket.data.username} left ${room}`,
+        });
+      }
+    }
+  });
+});
+
+// Namespace Admin
+const adminNs = io.of('/admin');
+adminNs.on('connection', (socket) => {
+  console.log('🟢 Admin connected:', socket.id);
+
+  // Gửi danh sách users online
+  socket.emit('online_users', rooms);
+
+  // Admin gửi broadcast
+  socket.on('broadcast', (msg) => {
+    chatNs.emit('broadcast', msg);
+  });
+});
 
 server.listen(3000, () => {
-    console.log('Server is running on http://localhost:3000');
-})
+  console.log('🚀 Server running at http://localhost:3000');
+});
