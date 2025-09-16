@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chat Demo</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="chat-container">
+    <h2>Chat Demo</h2>
+
+    <!-- Join Box -->
+    <div class="join-box">
+      <input type="text" id="username" placeholder="Enter your name"/>
+      <button id="join">Join</button>
+    </div>
+
+    <!-- Messages -->
+    <ul id="messages"></ul>
+
+    <!-- Send Box -->
+    <div class="send-box">
+      <input type="text" id="msg" autocomplete="off" placeholder="Type a message"/>
+      <button id="send">Send</button>
+    </div>
+  </div>
+
+  <!-- Âm thanh thông báo -->
+  <audio id="notifySound" src="notify.mp3" preload="auto"></audio>
+
+  <!-- Socket.IO -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.8.1/socket.io.js" crossorigin="anonymous"></script>
+  <script>
+    const socket = io('http://localhost:3000');
+
+    const input = document.getElementById('msg');
+    const sendBtn = document.getElementById('send');
+    const messages = document.getElementById('messages');
+    const joinBtn = document.getElementById('join');
+    const usernameInput = document.getElementById('username');
+    const notifySound = document.getElementById('notifySound');
+
+    let username = '';
+    const KEY_CHAT = 'chat_message';
+    const KEY_USER_ONLINE = 'onlineUsers';
+
+    // Join chat
+    joinBtn.onclick = () => {
+      username = usernameInput.value.trim();
+      if (!username) return alert('Please enter a name');
+
+      socket.emit('join', username);
+      usernameInput.disabled = true;
+      joinBtn.disabled = true;
+    };
+
+    // Send message
+    sendBtn.onclick = sendMessage;
+    input.addEventListener("keypress", (e) => {
+      if (e.key === "Enter") sendMessage();
+    });
+
+    function sendMessage() {
+      if (!username) return alert('Please join the chat first');
+      const message = input.value.trim();
+      if (message !== "") {
+        socket.emit(KEY_CHAT, { username, message });
+        input.value = '';
+      }
+    }
+
+    // Helper: thêm tin nhắn + tự cuộn + phát âm thanh
+    function addMessage(text, className, playSound = false) {
+      const item = document.createElement('li');
+      item.textContent = text;
+      item.className = className;
+      messages.appendChild(item);
+
+      // Auto scroll xuống cuối
+      messages.scrollTop = messages.scrollHeight;
+
+      // Play sound (chỉ cho tin nhắn nhận được, không phát khi mình gửi)
+      if (playSound) {
+        notifySound.currentTime = 0;
+        notifySound.play().catch(() => {});
+      }
+    }
+
+    // Receive messages
+    socket.on(KEY_CHAT, (data) => {
+      const isMe = data.username === username;
+      addMessage(`${data.username}: ${data.message}`, isMe ? 'me' : 'other', !isMe);
+    });
+
+    // User joined
+    socket.on(KEY_USER_ONLINE, (name) => {
+      addMessage(`${name} joined the chat`, 'system', true);
+    });
+
+    // User left
+    socket.on('user_left', (name) => {
+      addMessage(`${name} left the chat`, 'system', true);
+    });
+
+    // Disconnected
+    socket.on('disconnect', () => {
+      addMessage(`You have been disconnected`, 'system', true);
+    });
+  </script>
+</body>
+</html>

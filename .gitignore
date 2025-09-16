@@ -1,0 +1,8 @@
+node_modules
+package-lock.json
+
+git add .
+git commit -m "feat: add initial project files"
+git branch -M main
+git remote add origin git@github.com:fdhhhdjd/Class-Socket.IO.git
+git push -u origin main
